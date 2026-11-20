@@ -27,3 +27,6 @@
 !/agents/student_agent.py
 
 !/game_rules.txt
+env_name/
+env/
+venv/
