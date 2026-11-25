@@ -10,7 +10,8 @@ import time
 MAX_DEPTH = 20
 TIME_LIMIT = 1.7
 WIN_SCORE = 10_000_000
-DEBUG = False            #for testing
+DEBUG = False
+
 
 
 class SearchTimeout(Exception):   # right: inherits from Exception, so it can be raised
@@ -26,8 +27,6 @@ class StudentAgent(Agent):
 
 
 
-
-
     def step(self, board, reserves, player, opponent):
         """Return the Best minmax Move with set depth"""
         start = time.perf_counter()
@@ -35,12 +34,12 @@ class StudentAgent(Agent):
         legal_moves = get_valid_moves(board, reserves, player)
 
         # 1.Check for immidiate wins then add states to children
-        children = []
+        newState = []
         for move in legal_moves:
             new_board, new_reserves = simulate_move(board, reserves, player, move)
             if check_winner(new_board, player) == player:
                 return move                             # immediate win: no search needed
-            children.append((move, new_board, new_reserves))
+            newState.append((move, new_board, new_reserves))
 
         # 2. Iterative deepening try all depths until no time
         deadline = start + TIME_LIMIT
@@ -52,7 +51,7 @@ class StudentAgent(Agent):
 
         try:
             while depth <= MAX_DEPTH:
-                move, score = search_root(children, depth, player, opponent, deadline)
+                move, score = search_root(newState, depth, player, opponent, deadline)
                 best_move = move
 
                 # DEBUG
@@ -62,7 +61,7 @@ class StudentAgent(Agent):
                     break  # forced win found
 
                 # search last depth's best move first next time (better pruning)
-                put_best_first(children, best_move)
+                put_best_first(newState, best_move)
                 depth += 1
         except SearchTimeout:
             pass  #no more time keep best
@@ -111,7 +110,6 @@ def minimax(board, reserves, depth, alpha, beta, player_to_move, me, deadline):
         if player_to_move == me:
             return -WIN_SCORE
         return WIN_SCORE
-
 
 
     # 4. minimax return with alpha beta
