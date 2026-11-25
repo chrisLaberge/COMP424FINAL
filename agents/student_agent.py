@@ -30,19 +30,19 @@ class StudentAgent(Agent):
 
     def step(self, board, reserves, player, opponent):
         """Return the Best minmax Move with set depth"""
+
         start = time.perf_counter()
-
         legal_moves = get_valid_moves(board, reserves, player)
+        children = [] # children is a list of all the possible next game states
 
-        # 1.Check for immidiate wins then add states to children
-        children = []
+        # 1. Check for immediate wins then add states to children
         for move in legal_moves:
             new_board, new_reserves = simulate_move(board, reserves, player, move)
             if check_winner(new_board, player) == player:
                 return move                             # immediate win: no search needed
             children.append((move, new_board, new_reserves))
 
-        # 2. Iterative deepening try all depths until no time
+        # 2. Iterative deepening, try going deeper until time runs out
         deadline = start + TIME_LIMIT
         best_move = legal_moves[0]
         depth = 1
@@ -78,66 +78,77 @@ class StudentAgent(Agent):
 
 
 def simulate_move(board, reserves, player, move):
-    """simulates 1 move"""
+    """
+    Returns (new_board, new_reserves) after applying move to board and reserves,
+    Doesn't change the given board and reserves.
+    """
     new_board, new_reserves = copy_state(board, reserves)  # copy board and reserves
     execute_move(new_board, new_reserves, player, move)  # simulate the move on the copy
     return new_board, new_reserves  # the position after the move
 
 
-def minimax(board, reserves, depth, alpha, beta, player_to_move, me, deadline):
+def minimax(board, reserves, depth, alpha, beta, player_to_move, root_player, deadline):
     """Return score for this move with depth x"""
+
     if time.perf_counter() > deadline:
         raise SearchTimeout
+
     last_mover = 3 - player_to_move
 
-    # 1. Check if Winner
+
+    # BASE CASE: 
+    # we win with this move or 
+    # we've reached a desired depth and evaluate the state
+
+    # 1. Terminal check: did the move that led to this state win? (last_mover produced this state)
     winner = check_winner(board, last_mover)
-    if winner == me:
+    if winner == root_player:
         return WIN_SCORE
     if winner != 0:
         return -WIN_SCORE
 
 
-    # 2. If depth == 0 then we can not search further return 0 since inconclusive
+    # 2. Reached desired depth: evaluate with heuristic
     if depth == 0:
-        return evaluate(board, reserves, me)
+        return evaluate(board, reserves, root_player)
 
 
-    # 3. Tries every move and appends the score
+    # RECURSIVE CASE:
+
     moves = get_valid_moves(board, reserves, player_to_move)
-
-   #Rare case no moves
+   # edge case: no moves
     if not moves:
-        if player_to_move == me:
+        if player_to_move == root_player:
             return -WIN_SCORE
         return WIN_SCORE
 
+    # 4. Minimax with alpha beta
 
-
-    # 4. minimax return with alpha beta
-    if player_to_move == me:
+    if player_to_move == root_player:
+        # MAX node: we choose the highest-scoring move
         best = -float("inf")
         for move in moves:
             new_board, new_reserves = simulate_move(board, reserves, player_to_move, move)
-            score = minimax(new_board, new_reserves, depth - 1, alpha, beta, 3 - player_to_move, me, deadline)
+            score = minimax(new_board, new_reserves, depth - 1, alpha, beta, 3 - player_to_move, root_player, deadline)
             best = max(best, score)
-            alpha = max(alpha, best)
+            alpha = max(alpha, best)    # raise our guaranteed floor
             if alpha >= beta:
-                break           #the opponent wont let this happpen
+                break                   # opponent won't allow this -> prune
         return best
     else:
+        # MIN node: opponent chooses the lowest scoring move for us
         best = float("inf")
         for move in moves:
             new_board, new_reserves = simulate_move(board, reserves, player_to_move, move)
-            score = minimax(new_board, new_reserves, depth - 1, alpha, beta, 3 - player_to_move, me, deadline)
+            score = minimax(new_board, new_reserves, depth - 1, alpha, beta, 3 - player_to_move, root_player, deadline)
             best = min(best, score)
-            beta = min(beta, best)
+            beta = min(beta, best)      # lower the opponent's guaranteed ceiling
             if alpha >= beta:
-                break  # I already have something better elsewhere
+                break                   # we already have a better option -> prune
         return best
 
 def search_root(children, depth, player, opponent, deadline):
-    """Gives best move and score for depth x, for itterative deepening
+    """Return (best_move, best_score) for a given depth search over children
     """
     best_move = children[0][0]
     best_score = -float("inf")
@@ -151,12 +162,17 @@ def search_root(children, depth, player, opponent, deadline):
 
 
 def put_best_first(children, best_move):
-    """This is a function to get us the best move from last depth"""
+    """Move the child matching best_move to the front of children (in place)
+    idea: trying the previously best move first improves alpha-beta
+    pruning on the next, deeper iteration of iterative deepening
+    """
     for i, child in enumerate(children):
         if child[0] == best_move:
             children.insert(0, children.pop(i))   # take it out, put it at the front
             return
 
+
+# ------------ Evaluation heuristic for minimax ---------------
 
 def can_cover(opponent_sizes, reserves, player):
     available = list(reserves[player])
@@ -178,12 +194,6 @@ def can_cover(opponent_sizes, reserves, player):
 
 
 def eval_helper(owners, sizes, reserves, player):
-    """
-    Empty worth: 1
-    Small worth: 10
-    Medium worth: 20
-    Large worth: 30
-    """
 
     opponent = 3 - player
     score = 0
@@ -226,7 +236,9 @@ def eval_helper(owners, sizes, reserves, player):
 
 
 def evaluate(board, reserves, player):
-    """Evaluate the board from the given player's pov"""
+    """Evaluate the board from the given player's pov.
+    Positions evaluating high/low should point towards a win/loss, results around zero -> draw
+    """
 
     owners, sizes = top_view(board)
     owners, sizes = owners.tolist(), sizes.tolist()   # plain lists are ~6x faster to read so I converted them
