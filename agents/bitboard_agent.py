@@ -9,9 +9,12 @@ from agents.agent import Agent
 from store import register_agent
 from helpers import Move, get_valid_moves, LINES
 from constants import *
+from collections import defaultdict
 import numpy as np
 import time
 
+
+REP_PENALTY = 1_000_000   # This is a penalty if we go into a position we have before (avoid repetition)
 MAX_DEPTH = 20
 TIME_LIMIT = 1.7
 WIN_SCORE = 10_000_000
@@ -37,6 +40,7 @@ class BitboardAgent(Agent):
         self.win_lines = None     # lines we can win on, obstacle never moves so only compute once
         self.tt = {}              # transposition table: position -> (depth, score, kind, best move)
         self.turns_played = 0     # how many times step was called, to know what ply we are at
+        self.history_seen = {}   #how many times have we seen this position
 
     def step(self, board, reserves, player, opponent):
         """Return the best move with iterative deepening alpha beta on bitboards"""
@@ -47,6 +51,9 @@ class BitboardAgent(Agent):
         reserves_list = reserves.tolist()
         if self.win_lines is None:
             self.win_lines = get_winnable_lines(obstacle)
+
+        here = position_key(pieces, reserves_list, player)        # remember position
+        self.history_seen[here] = self.history_seen.get(here, 0) + 1
 
         legal_moves = bitboard_moves(pieces, obstacle, reserves_list, player)
         if not legal_moves:
@@ -71,7 +78,7 @@ class BitboardAgent(Agent):
         self.deadline = start + TIME_LIMIT
         self.obstacle = obstacle
         self.killers = {}         # depth -> the last 2 moves that caused a cutoff at that depth
-        self.history = {}         # move -> how many cutoffs it caused (deeper counts more)
+        self.history = defaultdict(int)
         self.nodes = 0
 
         # 3. iterative deepening until we run out of time
@@ -98,6 +105,12 @@ class BitboardAgent(Agent):
             print(f"[P{player}] depth {depth_reached} | {len(legal_moves)} moves | "
                   f"{self.nodes} nodes | tt {len(self.tt)} | {elapsed:.2f} s")
 
+        #remember the positon our move creates
+        for move, new_pieces, new_reserves in newState:
+            if move == best_move:
+                key = position_key(new_pieces, new_reserves, opponent)
+                self.history_seen[key] = self.history_seen.get(key, 0) + 1
+
         return to_move(best_move)
 
     def search_root(self, children, depth):
@@ -105,8 +118,11 @@ class BitboardAgent(Agent):
         best_move = children[0][0]
         best_score = -float("inf")
         for move, new_pieces, new_reserves in children:
+            # step 4: moves back into a position we already had lose REP_PENALTY per earlier time
+            seen = self.history_seen.get(position_key(new_pieces, new_reserves, 3 - self.me), 0)
+            penalty = REP_PENALTY * seen
             score = self.minimax(new_pieces, new_reserves, depth - 1,
-                                 best_score, float("inf"), 3 - self.me)
+                                 best_score + penalty, float("inf"), 3 - self.me) - penalty
             if score > best_score:
                 best_score = score
                 best_move = move
@@ -199,8 +215,7 @@ class BitboardAgent(Agent):
         """Put the moves most likely to be good first so alpha beta cuts more:
         1. the table's best move  2. killer moves  3. the rest sorted by history"""
         if self.history:
-            history = self.history
-            moves.sort(key=lambda move: history.get(move, 0), reverse=True)
+            moves.sort(key=self.history.__getitem__, reverse=True)
 
         first = []
         if tt_move is not None and tt_move in moves:
@@ -220,7 +235,7 @@ class BitboardAgent(Agent):
         if move not in killers:
             killers.insert(0, move)
             del killers[2:]   # only keep the 2 most recent
-        self.history[move] = self.history.get(move, 0) + depth * depth
+        self.history[move] += depth * depth
 
 
 def put_best_first(children, best_move):
@@ -244,25 +259,6 @@ def to_move(move):
     else:
         src_cell = divmod(src, BOARD_SIZE)       # square number -> (row, col)
     return Move(src_cell, divmod(dest, BOARD_SIZE), size)
-
-
-def can_cover(opponent_sizes, reserves, player):
-    available = list(reserves[player])
-
-    # cover the largest opposing pieces first
-    for opponent_size in sorted(opponent_sizes, reverse=True):
-        found = False
-
-        for size in range(NUM_SIZES - 1, opponent_size, -1):
-            if available[size] > 0:
-                available[size] -= 1
-                found = True
-                break
-
-        if not found:
-            return False
-
-    return True
 
 
 # ---------------------------------------------------------------- bitboards
@@ -338,14 +334,22 @@ def bitboard_winner(pieces, win_lines, last_mover):
     return 0                                # nobody has a line
 
 
-def occupied_squares(mask):
-    """List the square numbers (0-15) whose bit is on in `mask`."""
+def _squares_of(mask):
     squares = []
     while mask:
-        lowest = mask & -mask                  # the lowest bit that is on
+        lowest = mask & -mask
         squares.append(lowest.bit_length() - 1)
-        mask ^= lowest                         # turn it off, continue with the rest
-    return squares
+        mask ^= lowest
+    return tuple(squares)
+
+
+# SQUARES_IN[mask] = the squares whose bit is on, for all 65,536 masks (built once, ~0.06 s)
+SQUARES_IN = [_squares_of(mask) for mask in range(1 << (BOARD_SIZE * BOARD_SIZE))]
+
+
+def occupied_squares(mask):
+    """List the square numbers (0-15) whose bit is on in `mask`."""
+    return SQUARES_IN[mask]
 
 
 def bitboard_moves(pieces, obstacle, reserves, player):
@@ -398,40 +402,50 @@ def bitboard_play(pieces, reserves, player, move):
     return new_pieces, new_reserves
 
 
-def bitboard_eval_helper(pieces, reserves, win_lines, player):
-    """Same scoring as eval_helper (your teammate's), computed from bitboards."""
+def bitboard_evaluate(pieces, reserves, win_lines, player):
+    """My line score minus the opponent's, in ONE pass over the lines (same scores as before)."""
     large = pieces[2] | pieces[5]
     medium = pieces[1] | pieces[4]
+    opponent = 3 - player
     my_base = (player - 1) * NUM_SIZES
-    opp_base = (2 - player) * NUM_SIZES                  # the opponent's boards: P1 -> 3, P2 -> 0
+    opp_base = (opponent - 1) * NUM_SIZES
 
-    # top pieces by size: (smalls on top, mediums on top, larges)
-    my_tops = (pieces[my_base] & ~medium & ~large, pieces[my_base + 1] & ~large, pieces[my_base + 2])
-    opp_tops = (pieces[opp_base] & ~medium & ~large, pieces[opp_base + 1] & ~large, pieces[opp_base + 2])
-    my_all = my_tops[0] | my_tops[1] | my_tops[2]
-    opp_all = opp_tops[0] | opp_tops[1] | opp_tops[2]
+    # top pieces by size: smalls on top, mediums on top, larges
+    my_s, my_m, my_l = pieces[my_base] & ~medium & ~large, pieces[my_base + 1] & ~large, pieces[my_base + 2]
+    op_s, op_m, op_l = pieces[opp_base] & ~medium & ~large, pieces[opp_base + 1] & ~large, pieces[opp_base + 2]
+    my_all = my_s | my_m | my_l
+    op_all = op_s | op_m | op_l
+    my_res = reserves[player]
+    op_res = reserves[opponent]
 
     score = 0
-    for line in win_lines:                              # lines through the obstacle are already gone
-        if not (my_all & line):
-            continue                                    # none of my pieces on this line
+    for line in win_lines:
+        mine = my_all & line
+        theirs = op_all & line
 
-        if opp_all & line:                              # contested: can my reserve cover their pieces?
-            opponent_sizes = []
-            for s in range(NUM_SIZES):
-                opponent_sizes += [s] * (opp_tops[s] & line).bit_count()
-            if not can_cover(opponent_sizes, reserves, player):
-                continue
+        # my side of the line
+        if mine and not (theirs and not can_cover_line(line, op_s, op_m, op_l, my_res)):
+            score += line_points(line, my_s, my_m, my_l)
 
-        smalls = (my_tops[0] & line).bit_count()
-        mediums = (my_tops[1] & line).bit_count()
-        larges = (my_tops[2] & line).bit_count()
-        # product of (size + 1) * 10 per piece: small 10, medium 20, large 30
-        score += 10 ** (smalls + mediums + larges) * 2 ** mediums * 3 ** larges
+        # the opponent's side of the line
+        if theirs and not (mine and not can_cover_line(line, my_s, my_m, my_l, op_res)):
+            score -= line_points(line, op_s, op_m, op_l)
     return score
 
 
-def bitboard_evaluate(pieces, reserves, win_lines, player):
-    """Same as evaluate() but on bitboard"""
-    return (bitboard_eval_helper(pieces, reserves, win_lines, player)
-            - bitboard_eval_helper(pieces, reserves, win_lines, 3 - player))
+def can_cover_line(line, blocker_s, blocker_m, blocker_l, reserve):
+    """Can this reserve cover every blocking piece on the line?
+    Larges can't be covered, mediums need a large, smalls need whatever is left."""
+    if blocker_l & line:
+        return False
+    mediums = (blocker_m & line).bit_count()
+    smalls = (blocker_s & line).bit_count()
+    return mediums <= reserve[2] and smalls <= reserve[1] + reserve[2] - mediums
+
+
+def line_points(line, s, m, l):
+    """Product of the pieces on the line: small 10, medium 20, large 30."""
+    smalls = (s & line).bit_count()
+    mediums = (m & line).bit_count()
+    larges = (l & line).bit_count()
+    return 10 ** (smalls + mediums + larges) * 2 ** mediums * 3 ** larges
