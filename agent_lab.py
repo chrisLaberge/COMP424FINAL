@@ -164,7 +164,28 @@ def play_games(a, b, games, seed, strict, out):
     cmd = [sys.executable, str(ROOT / 'simulator.py'), '--player_1', a, '--player_2', b, '--autoplay',
            '--autoplay_runs', str(games), '--seed', str(seed), '--json', str(jsonl)]
     if strict: cmd.append('--strict')
-    subprocess.run(cmd, cwd=ROOT, check=True)
+    proc = subprocess.Popen(cmd, cwd=ROOT)
+    shown, score, start = 0, [0, 0, 0], time.time()          # score = A wins, draws, B wins
+    while True:
+        done = proc.poll() is not None
+        text = jsonl.read_text(encoding='utf-8') if jsonl.exists() else ''
+        lines = [l for l in text.split('\n')[:-1] if l.strip()]   # skip a line still being written
+        for i in range(shown, len(lines)):                   # print every game that just finished
+            g = json.loads(lines[i])
+            a_seat = 1 + i % 2                               # autoplay: A is player 1 on even games
+            result = 1 if g['winner'] == 0 else 0 if g['winner'] == a_seat else 2
+            score[result] += 1
+            elapsed = time.time() - start
+            left = elapsed / (i + 1) * (games - i - 1)
+            print(f'  game {i + 1}/{games}: {("A wins", "draw", "B wins")[result]} ({g["reason"]}, {g["plies"]} plies)'
+                  f' | A {score[0]} W  {score[1]} D  {score[2]} L | {elapsed / 60:.1f} min, ~{left / 60:.0f} min left',
+                  flush=True)
+        shown = len(lines)
+        if done:
+            break
+        time.sleep(2)
+    if proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, cmd)
     return [json.loads(l) for l in jsonl.read_text(encoding='utf-8').splitlines() if l.strip()]
 
 
