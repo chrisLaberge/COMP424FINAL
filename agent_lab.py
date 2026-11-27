@@ -4,7 +4,7 @@
     python agent_lab.py student_agent greedy_agent --games 10
     python agent_lab.py agents/student_agent.py old_agent.py --quick
 
-What it does, in order:
+What it does in order:
   1. Tactical tests  - win now / block / don't uncover a loss, from both seats, for each agent.
   2. Games           - A vs B in seat-swapped pairs through simulator.py --strict, i.e. under the
                        tournament's time and memory limits: results, strikes, step times, peak RAM.
@@ -13,7 +13,6 @@ What it does, in order:
   4. Report          - reports/<time>/report.html (opens in your browser) + the raw data as JSON.
 
 Agents are registered names (greedy_agent) or file paths (agents/x.py, old_agent.py).
-Development only: never submitted. Run from the repo root, beside simulator.py.
 Search vs search is slow: each game can last ~100 plies x ~1.7 s = ~3 min.
 """
 import argparse
@@ -419,12 +418,20 @@ def rebuild(run_dir, open_it):
     for pr in data['probes']: pr.setdefault('searched', pr['instrumented'] and pr['nodes'] > 0)
     report, sums, warns = write_report(run_dir, data['agents'], names, records, data['probes'], data['tests'],
                                        data['settings'], data['settings']['strict'])
+    if (run_dir / "diagnostics.json").exists():
+        import lab_diagnostics as D
+        D.attach(run_dir, report)
     finish(report, names, sums, warns, open_it)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('agent_a'); p.add_argument('agent_b')
+    p.add_argument('agent_a', nargs='?'); p.add_argument('agent_b', nargs='?')
+    p.add_argument('--diagnostics', action='store_true')
+    p.add_argument('--diagnostics-only', action='store_true')
+    p.add_argument('--tests', nargs='+', choices=['bitboard','search','memory','debug'])
+    p.add_argument('--diagnostic-positions', type=int, default=250)
+    p.add_argument('--diagnostic-turns', type=int, default=12)
     p.add_argument('--games', type=int, default=4, help='even; seat-swapped pairs (default 4)')
     p.add_argument('--probes', type=int, default=12, help='positions searched by each agent (default 12)')
     p.add_argument('--seed', type=int, default=1000)
@@ -436,6 +443,16 @@ def main():
                    help='rebuild the report of a saved run (reports/<time>) without playing again; agent names are ignored')
     a = p.parse_args()
     if a.from_dir: return rebuild(a.from_dir, a.open)
+    if a.diagnostic_positions < 1 or a.diagnostic_turns < 1: p.error('diagnostic counts must be positive')
+    if a.tests and not (a.diagnostics or a.diagnostics_only): p.error('--tests requires diagnostics mode')
+    if a.diagnostics_only:
+        import lab_diagnostics as D
+        out = (ROOT / a.out / datetime.now().strftime('%Y%m%d_%H%M%S')).resolve(); out.mkdir(parents=True)
+        D.run(out, a.tests or ['bitboard','search','memory'], a.seed, a.diagnostic_positions, a.diagnostic_turns)
+        report = D.standalone(out); print(f'Report: {report}')
+        if a.open: webbrowser.open(report.as_uri())
+        return
+    if not a.agent_a or not a.agent_b: p.error('two agents required for benchmarking')
     if a.quick: a.games, a.probes = 2, 6
     if a.games < 2 or a.games % 2: p.error('--games must be even and at least 2')
     if not (ROOT / 'simulator.py').exists(): p.error('put agent_lab.py beside simulator.py')
@@ -463,6 +480,10 @@ def main():
     settings = dict(when=datetime.now().strftime('%Y-%m-%d %H:%M'), games=a.games, seed=a.seed, probes=a.probes,
                     strict=a.strict, platform=f'{platform.system()} · Python {platform.python_version()}')
     report, sums, warns = write_report(out, [a.agent_a, a.agent_b], names, records, probes, tests, settings, a.strict)
+    if a.diagnostics:
+        import lab_diagnostics as D
+        D.run(out, a.tests or ["bitboard","search","memory","debug"], a.seed, a.diagnostic_positions, a.diagnostic_turns)
+        D.attach(out, report)
     finish(report, names, sums, warns, a.open)
 
 
