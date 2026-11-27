@@ -37,6 +37,7 @@ LINE_BASE = 10
 MEDIUM_FACTOR = 2
 LARGE_FACTOR = 3
 OPPONENT_WEIGHT = 1.0
+PIN_VALUE = 150
 
 # What kind of score is stored in the transposition table
 EXACT = 0       # the real score
@@ -458,13 +459,19 @@ def bitboard_evaluate(pieces, reserves, win_lines, player):
     op_all = op_s | op_m | op_l
 
     score = 0
+    pinned_op = pinned_me = 0     # larges that cannot move without giving the other side a line
     for line in win_lines:
         mine = my_all & line
         theirs = op_all & line
+        if theirs & op_l and mine.bit_count() == WIN_LENGTH - 1:
+            pinned_op |= theirs                      # their large is the only thing blocking our line
+        elif mine & my_l and theirs.bit_count() == WIN_LENGTH - 1:
+            pinned_me |= mine
         if mine and (not theirs or can_cover_line(line, op_s, op_m, op_l, reserves[player])):
             score += MY_LINE_POINTS[(my_s & line).bit_count()][(my_m & line).bit_count()][(my_l & line).bit_count()]
         if theirs and (not mine or can_cover_line(line, my_s, my_m, my_l, reserves[opponent])):
             score -= OPPONENT_LINE_POINTS[(op_s & line).bit_count()][(op_m & line).bit_count()][(op_l & line).bit_count()]
+    score += PIN_VALUE * (pinned_op.bit_count() - pinned_me.bit_count())
     return score
 
 
