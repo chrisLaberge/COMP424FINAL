@@ -216,7 +216,7 @@ class BitboardAgent(Agent):
         return best
 
     # ------------------------------------------------------------------ move ordering
-    def or_moves(self, moves, tt_move, depth):
+    def order_moves(self, moves, tt_move, depth):
         """Likely best moves first, so alpha-beta cuts more:
         the table's best move, then the killer moves, then the rest by history."""
         if self.history:
