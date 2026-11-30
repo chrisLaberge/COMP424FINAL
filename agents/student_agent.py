@@ -216,7 +216,7 @@ class BitboardAgent(Agent):
         return best
 
     # ------------------------------------------------------------------ move ordering
-    def order_moves(self, moves, tt_move, depth):
+    def or_moves(self, moves, tt_move, depth):
         """Likely best moves first, so alpha-beta cuts more:
         the table's best move, then the killer moves, then the rest by history."""
         if self.history:
@@ -238,7 +238,7 @@ class BitboardAgent(Agent):
 
 # ---------------------------------------------------------------------- helpers
 def put_first(children, move):
-    """Move the child of `move` to the front of the list."""
+    """Move the child of 'move' to the front of the list."""
     for i, child in enumerate(children):
         if child[0] == move:
             children.insert(0, children.pop(i))
@@ -347,7 +347,7 @@ SQUARES_IN = [_squares_of(mask) for mask in range(1 << (BOARD_SIZE * BOARD_SIZE)
 
 
 def bitboard_moves(pieces, obstacle, reserves, player):
-    """All legal moves of `player` as (src, dest, size) tuples; src == -1 for the reserve."""
+    """All legal moves of 'player' as (src, dest, size) tuples; src == -1 for the reserve."""
     small = pieces[0] | pieces[3]
     medium = pieces[1] | pieces[4]
     large = pieces[2] | pieces[5]
@@ -387,7 +387,7 @@ def bitboard_play(pieces, reserves, player, move):
 
 
 def can_win_now(pieces, reserves, win_lines, player):
-    """True if `player`, to move, can complete a line in one move.
+    """True if 'player', to move, can complete a line in one move.
     Only lines where they already have all but one top piece are checked, so it is cheap.
     The missing square needs a bigger piece than its top: from the reserve (always wins), or
     moved from outside the line (checked with bitboard_winner: lifting it could uncover an
@@ -461,7 +461,7 @@ def bitboard_evaluate(pieces, reserves, win_lines, player):
 
 
 def can_cover_line(line, small, medium, large, reserve):
-    """Can `reserve` cover every one of these pieces on the line?
+    """Can 'reserve' cover every one of these pieces on the line?
     Larges cannot be covered, mediums need a large, smalls need any medium or large left."""
     if large & line:
         return False
