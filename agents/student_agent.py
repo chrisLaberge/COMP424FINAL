@@ -8,9 +8,9 @@ import time
 
 
 # ------------------------------------------------------------------ settings
-TIME_LIMIT = 1.7              # seconds per move (the limit is 2.0, keep a safety margin)
+TIME_LIMIT = 1.8              # seconds per move (the limit is 2.0, keep a safety margin)
 MAX_DEPTH = 20
-TT_MAX_ENTRIES = 400_000      # transposition table size, about 290 MB when full (limit is 500 MB)
+TT_MAX_ENTRIES = 600_000      # transposition table size, about 290 MB when full (limit is 500 MB)
 REP_PENALTY = 1_000_000       # score lost per earlier visit when a move repeats a position
 DEBUG = False                 # print depth / nodes / time for every move
 

@@ -1,11 +1,13 @@
-- name: "Your full name as it appears on your transcript"
-  mcgill_id: "Your McGill ID"
-  email: "email@mail.mcgill.ca"
+- name: "Christopher Laberge"
+  mcgill_id: "261291159"
+  email: "christopher.laberge@mail.mcgill.ca"
+
+- name: "Alexandre Lupascu"
+  mcgill_id: "261295522"
+  email: "alexandre.lupascu@mail.mcgill.ca"
 
 - name: "Demyan Martynov"
   mcgill_id: "261165212"
   email: "demyan.martynov@mail.mcgill.ca"
 
-- name: "Christopher Laberge"
-  mcgill_id: "261291159"
-  email: "christopher.laberge@mail.mcgill.ca"
+
